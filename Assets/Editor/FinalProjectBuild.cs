@@ -3,9 +3,11 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
+using UnityEngine;
 
 public static class FinalProjectBuild
 {
+    [MenuItem("Tools/Proyecto Final/Construir proyecto Windows")]
     public static void BuildWindows()
     {
         string projectRoot = Directory.GetParent(UnityEngine.Application.dataPath).FullName;
@@ -13,9 +15,14 @@ public static class FinalProjectBuild
         string executablePath = Path.Combine(outputDirectory, "ProyectoFinalMultijugador.exe");
         Directory.CreateDirectory(outputDirectory);
 
-        string[] scenes = EditorBuildSettings.scenes
-            .Where(scene => scene.enabled)
-            .Select(scene => scene.path)
+        string[] scenes =
+        {
+            "Assets/Scenes/SampleScene.unity",
+            "Assets/Tareas/LoginCreateAccount/Scenes/Tarea04_LoginCreateAccount.unity"
+        };
+
+        EditorBuildSettings.scenes = scenes
+            .Select(path => new EditorBuildSettingsScene(path, true))
             .ToArray();
 
         if (scenes.Length == 0)

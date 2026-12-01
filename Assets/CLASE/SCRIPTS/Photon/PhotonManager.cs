@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Fusion;
 using Fusion.Sockets;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
@@ -37,6 +39,10 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     private bool isLobbyConnected;
     private bool connectionInProgress;
     private readonly List<SessionInfo> cachedSessions = new List<SessionInfo>();
+    private bool isInMatch;
+
+    public NetworkRunner Runner => runner;
+    public bool IsInMatch => isInMatch;
 
     public event Action<List<SessionInfo>> SessionListChanged;
     public event Action<string> ConnectionMessageChanged;
@@ -64,7 +70,9 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
         {
             if (player.MatchEnded && !finalMessageShown)
             {
-                ShowMessage($"Jugador {player.Winner.PlayerId} infectó a Jugador {player.InfectedPlayer.PlayerId}", false);
+                ShowMessage(
+                    $"¡Equipo {player.WinningTeam} ganó! Jugador {player.Winner.PlayerId} dio el punto final.",
+                    false);
                 finalMessageShown = true;
                 return;
             }
@@ -119,6 +127,8 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
                 ? "Conexión completada."
                 : BuildConnectionError("No fue posible entrar a la partida", result));
 
+            isInMatch = result.Ok;
+
             return result;
         }
         catch (Exception exception)
@@ -135,12 +145,36 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
 
     public async void StartGameAsHost()
     {
-        await StartGame(GameMode.Host, "#0001");
+        await StartGame(GameMode.Host, GenerateSessionName());
     }
 
     public async void StartGameAsClient()
     {
-        await StartGame(GameMode.Client, "#0001");
+        JoinQuickMatch();
+    }
+
+    public async void CreateRandomGame()
+    {
+        await StartGame(GameMode.Host, GenerateSessionName(), 2, true);
+    }
+
+    public async void JoinQuickMatch()
+    {
+        if (!await ConnectToServerLobby())
+        {
+            ConnectionMessageChanged?.Invoke("No fue posible consultar las partidas rápidas.");
+            return;
+        }
+
+        SessionInfo session = cachedSessions.FirstOrDefault(candidate =>
+            candidate.IsVisible && candidate.IsOpen && candidate.PlayerCount < candidate.MaxPlayers);
+        if (session == null || string.IsNullOrWhiteSpace(session.Name))
+        {
+            ConnectionMessageChanged?.Invoke("No hay partidas con espacio. Crea una nueva.");
+            return;
+        }
+
+        await StartGame(GameMode.Client, session.Name);
     }
 
     public async Task<bool> ConnectToServerLobby()
@@ -232,6 +266,32 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
             : $"{fallback}: {result.ErrorMessage}";
     }
 
+    private static string GenerateSessionName()
+    {
+        const string characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        char[] name = new char[6];
+        for (int i = 0; i < name.Length; i++)
+        {
+            name[i] = characters[UnityEngine.Random.Range(0, characters.Length)];
+        }
+        return new string(name);
+    }
+
+    public async void ReturnToMainMenu()
+    {
+        MenuUIController.ResumeAuthenticatedSession = true;
+        if (runner != null && runner.IsRunning)
+        {
+            await runner.Shutdown();
+        }
+        SceneManager.LoadScene("SampleScene");
+    }
+
+    public void ExitGame()
+    {
+        Application.Quit();
+    }
+
     #region Metodos de Photon
 
     // Cuando un jugador entra a la partida
@@ -265,6 +325,11 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
             runner.Despawn(players[player]);
             players.Remove(player);
         }
+
+        ConnectionMessageChanged?.Invoke(
+            runner.ActivePlayers.Count() < 2
+                ? "El otro jugador salió. Esperando un nuevo oponente..."
+                : "Un jugador salió de la partida.");
     }
 
     // 🔽 Ocultamos las advertencias falsas UNT0006 analizadas por Visual Studio
@@ -293,7 +358,8 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     {
         isLobbyConnected = false;
         cachedSessions.Clear();
-        ConnectionMessageChanged?.Invoke($"Desconectado: {reason}");
+        isInMatch = false;
+        ConnectionMessageChanged?.Invoke($"Desconectado del host: {reason}");
     }
 
 #pragma warning restore UNT0006 // 🔼 Reactivamos el análisis normal del compilador
@@ -364,10 +430,12 @@ public class PhotonManager : MonoBehaviour, INetworkRunnerCallbacks
     {
         isLobbyConnected = false;
         cachedSessions.Clear();
+        bool wasInMatch = isInMatch;
+        isInMatch = false;
 
-        if (shutdownReason != ShutdownReason.Ok)
+        if (shutdownReason != ShutdownReason.Ok && wasInMatch)
         {
-            ConnectionMessageChanged?.Invoke($"Conexión finalizada: {shutdownReason}");
+            ConnectionMessageChanged?.Invoke($"La partida terminó porque el host se desconectó: {shutdownReason}");
         }
     }
 

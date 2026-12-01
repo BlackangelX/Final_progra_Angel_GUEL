@@ -10,6 +10,7 @@
 /[Ee]ntregables/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
+/.codex-tools/
 
 # MemoryCaptures can get excessive in size.
 # They also could contain extremely sensitive data

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using Fusion;
 
@@ -22,15 +23,18 @@ public class MovementController : NetworkBehaviour
     [Min(1)] [SerializeField] private int regenerationAmount = 5;
     [Min(0.05f)] [SerializeField] private float regenerationInterval = 1f;
     [Min(0f)] [SerializeField] private float respawnDelay = 3f;
+    [Min(1)] [SerializeField] private int teamScoreToWin = 3;
 
     [Networked] public int CurrentHealth { get; private set; }
     [Networked] public bool IsOutOfHealth { get; private set; }
     [Networked] public PlayerRef LastAttacker { get; private set; }
     [Networked] public int Team { get; private set; }
-    [Networked] public PlayerRef InfectedBy { get; private set; }
+    [Networked] public int Kills { get; private set; }
+    [Networked] public int Deaths { get; private set; }
+    [Networked] public int PlayerColorIndex { get; private set; }
     [Networked] public bool MatchEnded { get; private set; }
     [Networked] public PlayerRef Winner { get; private set; }
-    [Networked] public PlayerRef InfectedPlayer { get; private set; }
+    [Networked] public int WinningTeam { get; private set; }
     [Networked] private TickTimer RegenerationTimer { get; set; }
     [Networked] private TickTimer RespawnTimer { get; set; }
 
@@ -58,6 +62,9 @@ public class MovementController : NetworkBehaviour
     private bool _deathVisualApplied;
     private Vector3 _spawnPosition;
     private Quaternion _spawnRotation;
+    private int _lastAppliedColor = -1;
+    private static readonly int BaseColorProperty = Shader.PropertyToID("_BaseColor");
+    private static readonly int ColorProperty = Shader.PropertyToID("_Color");
 
     [Networked] private float NetworkedTargetPitch { get; set; }
 
@@ -72,17 +79,35 @@ public class MovementController : NetworkBehaviour
             CurrentHealth = maxHealth;
             IsOutOfHealth = false;
             LastAttacker = PlayerRef.None;
-            InfectedBy = PlayerRef.None;
+            Kills = 0;
+            Deaths = 0;
             MatchEnded = false;
             Winner = PlayerRef.None;
-            InfectedPlayer = PlayerRef.None;
+            WinningTeam = 0;
         }
 
         if (Object.HasInputAuthority)
         {
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
+
+            int colorIndex = PlayFabManager.ColorToIndex(
+                PlayFabManager.CurrentPlayerData.colorPersonaje);
+            if (Object.HasStateAuthority)
+            {
+                PlayerColorIndex = colorIndex;
+            }
+            else
+            {
+                RPC_SetPlayerColor(colorIndex);
+            }
         }
+    }
+
+    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+    private void RPC_SetPlayerColor(int colorIndex)
+    {
+        PlayerColorIndex = Mathf.Clamp(colorIndex, 0, 3);
     }
 
     public void ApplyDamage(int damage, PlayerRef attacker)
@@ -133,6 +158,12 @@ public class MovementController : NetworkBehaviour
 
     public override void FixedUpdateNetwork()
     {
+        if (Runner.ActivePlayers.Count() < 2)
+        {
+            _ncc.Move(Vector3.zero);
+            return;
+        }
+
         Respawn();
         RegenerateHealth();
 
@@ -193,6 +224,11 @@ public class MovementController : NetworkBehaviour
 
     public override void Render()
     {
+        if (_lastAppliedColor != PlayerColorIndex)
+        {
+            ApplyPlayerColor();
+        }
+
         if (IsOutOfHealth && !_deathVisualApplied)
         {
             _renderers = GetComponentsInChildren<Renderer>(true);
@@ -225,81 +261,56 @@ public class MovementController : NetworkBehaviour
         }
 
         LastAttacker = attacker;
+        Deaths++;
         IsOutOfHealth = true;
         RegenerationTimer = TickTimer.None;
         RespawnTimer = TickTimer.CreateFromSeconds(Runner, respawnDelay);
+
+        MovementController attackerController = FindPlayer(attacker);
+        if (attackerController != null)
+        {
+            attackerController.Kills++;
+            int teamScore = FindObjectsByType<MovementController>(FindObjectsSortMode.None)
+                .Where(player => player.Object != null && player.Team == attackerController.Team)
+                .Sum(player => player.Kills);
+            if (teamScore >= teamScoreToWin)
+            {
+                FinishMatch(attacker, attackerController.Team);
+            }
+        }
     }
 
     private void Respawn()
     {
-        if (!Object.HasStateAuthority || !IsOutOfHealth || !RespawnTimer.Expired(Runner))
+        if (!Object.HasStateAuthority || MatchEnded || !IsOutOfHealth || !RespawnTimer.Expired(Runner))
         {
             return;
         }
 
         _ncc.Teleport(_spawnPosition, _spawnRotation);
 
-        NetworkObject attackerObject = Runner.GetPlayerObject(LastAttacker);
-        MovementController attackerController = attackerObject != null ? attackerObject.GetComponent<MovementController>() : null;
-
-        if (attackerController == null)
-        {
-            foreach (MovementController player in FindObjectsByType<MovementController>(FindObjectsSortMode.None))
-            {
-                if (player.Object != null && player.Object.InputAuthority == LastAttacker)
-                {
-                    attackerController = player;
-                    break;
-                }
-            }
-        }
-
-        bool infectionCompleted = attackerController != null && attackerController.Team != 0;
-
-        if (infectionCompleted)
-        {
-            Team = attackerController.Team;
-            InfectedBy = LastAttacker;
-        }
-
         CurrentHealth = maxHealth;
         IsOutOfHealth = false;
         RespawnTimer = TickTimer.None;
         RegenerationTimer = TickTimer.None;
 
-        if (infectionCompleted && IsOnlyOneTeamRemaining())
-        {
-            FinishMatch(LastAttacker, Object.InputAuthority);
-        }
     }
 
-    private bool IsOnlyOneTeamRemaining()
+    private MovementController FindPlayer(PlayerRef playerRef)
     {
-        int survivingTeam = 0;
-        int playerCount = 0;
-
+        NetworkObject playerObject = Runner.GetPlayerObject(playerRef);
+        MovementController controller = playerObject != null
+            ? playerObject.GetComponent<MovementController>()
+            : null;
+        if (controller != null) return controller;
         foreach (MovementController player in FindObjectsByType<MovementController>(FindObjectsSortMode.None))
         {
-            if (player.Object == null || !player.Object.HasStateAuthority || player.Team == 0)
-            {
-                continue;
-            }
-
-            playerCount++;
-            if (survivingTeam == 0)
-            {
-                survivingTeam = player.Team;
-            }
-            else if (player.Team != survivingTeam)
-            {
-                return false;
-            }
+            if (player.Object != null && player.Object.InputAuthority == playerRef) return player;
         }
-
-        return playerCount >= 2;
+        return null;
     }
 
-    private void FinishMatch(PlayerRef winner, PlayerRef infectedPlayer)
+    private void FinishMatch(PlayerRef winner, int winningTeam)
     {
         if (!Object.HasStateAuthority || MatchEnded)
         {
@@ -315,7 +326,7 @@ public class MovementController : NetworkBehaviour
 
             player.MatchEnded = true;
             player.Winner = winner;
-            player.InfectedPlayer = infectedPlayer;
+            player.WinningTeam = winningTeam;
 
             if (player._animator != null)
             {
@@ -338,6 +349,38 @@ public class MovementController : NetworkBehaviour
         RegenerationTimer = CurrentHealth < maxHealth
             ? TickTimer.CreateFromSeconds(Runner, regenerationInterval)
             : TickTimer.None;
+    }
+
+    private void ApplyPlayerColor()
+    {
+        Color color;
+        switch (Mathf.Clamp(PlayerColorIndex, 0, 3))
+        {
+            case 1:
+                color = new Color(0.95f, 0.16f, 0.12f, 1f);
+                break;
+            case 2:
+                color = new Color(0.12f, 0.85f, 0.35f, 1f);
+                break;
+            case 3:
+                color = new Color(1f, 0.72f, 0.08f, 1f);
+                break;
+            default:
+                color = new Color(0.08f, 0.48f, 1f, 1f);
+                break;
+        }
+
+        Renderer[] characterRenderers = GetComponentsInChildren<Renderer>(true);
+        MaterialPropertyBlock properties = new MaterialPropertyBlock();
+        foreach (Renderer characterRenderer in characterRenderers)
+        {
+            characterRenderer.GetPropertyBlock(properties);
+            properties.SetColor(BaseColorProperty, color);
+            properties.SetColor(ColorProperty, color);
+            characterRenderer.SetPropertyBlock(properties);
+        }
+
+        _lastAppliedColor = PlayerColorIndex;
     }
 
     private void MeleeAttack()

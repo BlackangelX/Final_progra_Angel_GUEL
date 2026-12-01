@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEditor;
 using UnityEditor.Events;
@@ -51,7 +52,7 @@ public static class MenuSceneBuilder
         BuildStart(startPanel.transform);
 
         GameObject mainPanel = CreatePanel(canvas.transform, "MainMenuPanel");
-        BuildMainMenu(mainPanel.transform, controller, photon);
+        MainMenuReferences mainRefs = BuildMainMenu(mainPanel.transform, controller);
 
         GameObject serverPanel = CreatePanel(canvas.transform, "ServerListPanel");
         ServerReferences serverRefs = BuildServerList(serverPanel.transform, controller);
@@ -69,6 +70,9 @@ public static class MenuSceneBuilder
         SetObject(serializedController, "createMatchPanel", createPanel);
         SetObject(serializedController, "joinMatchPanel", joinPanel);
         SetObject(serializedController, "photonManager", photon);
+        SetObject(serializedController, "profileText", mainRefs.profileText);
+        SetObject(serializedController, "colorDropdown", mainRefs.colorDropdown);
+        SetObject(serializedController, "profileStatusText", mainRefs.statusText);
         SetObject(serializedController, "serverContent", serverRefs.content);
         SetObject(serializedController, "serverButtonTemplate", serverRefs.template);
         SetObject(serializedController, "noServersText", serverRefs.emptyText);
@@ -202,18 +206,36 @@ public static class MenuSceneBuilder
         CreateText(panel, "Subtitle", "COMBATE MULTIJUGADOR", 22, new Vector2(0, 35), new Vector2(900, 45), Orange, FontStyles.Bold);
     }
 
-    private static void BuildMainMenu(Transform panel, MenuUIController controller, PhotonManager photon)
+    private static MainMenuReferences BuildMainMenu(Transform panel, MenuUIController controller)
     {
         CreateCard(panel, new Vector2(-500, 0), new Vector2(660, 720));
         CreateText(panel, "Title", "MENÚ PRINCIPAL", 52, new Vector2(-500, 255), new Vector2(600, 85), Cyan, FontStyles.Bold);
         CreateText(panel, "Subtitle", "ELIGE TU FORMA DE JUGAR", 19, new Vector2(-500, 205), new Vector2(600, 40), Orange, FontStyles.Bold);
 
-        Button quick = CreateButton(panel, "QuickMatchButton", "INICIAR PARTIDA RÁPIDA", new Vector2(-500, 90), new Vector2(500, 78));
-        Button random = CreateButton(panel, "RandomMatchButton", "UNIRSE A PARTIDA RANDOM", new Vector2(-500, -20), new Vector2(500, 78));
-        Button servers = CreateButton(panel, "ServersButton", "SERVIDORES", new Vector2(-500, -130), new Vector2(500, 78));
-        UnityEventTools.AddPersistentListener(quick.onClick, photon.StartGameAsHost);
-        UnityEventTools.AddPersistentListener(random.onClick, photon.StartGameAsClient);
+        Button start = CreateButton(panel, "StartMatchButton", "INICIAR PARTIDA", new Vector2(-500, 105), new Vector2(500, 72));
+        Button quick = CreateButton(panel, "QuickMatchButton", "ENTRAR A PARTIDA RÁPIDA", new Vector2(-500, 10), new Vector2(500, 72));
+        Button servers = CreateButton(panel, "ServersButton", "BUSCAR LOBBY", new Vector2(-500, -85), new Vector2(500, 72));
+        Button exit = CreateButton(panel, "ExitButton", "SALIR DEL JUEGO", new Vector2(-500, -180), new Vector2(500, 72));
+        UnityEventTools.AddPersistentListener(start.onClick, controller.StartRandomGame);
+        UnityEventTools.AddPersistentListener(quick.onClick, controller.QuickMatch);
         UnityEventTools.AddPersistentListener(servers.onClick, controller.ShowServerList);
+        UnityEventTools.AddPersistentListener(exit.onClick, controller.ExitGame);
+
+        CreateCard(panel, new Vector2(420, 0), new Vector2(720, 720));
+        CreateText(panel, "ProfileTitle", "PERFIL DEL JUGADOR", 43, new Vector2(420, 265), new Vector2(650, 70), Cyan, FontStyles.Bold);
+        TMP_Text profile = CreateText(panel, "ProfileData", "NIVEL  1\n\nKILLS TOTALES  0\n\nMUERTES TOTALES  0\n\nCOLOR  Azul",
+            25, new Vector2(420, 80), new Vector2(580, 285), Color.white, FontStyles.Bold);
+        profile.alignment = TextAlignmentOptions.TopLeft;
+        CreateText(panel, "ColorLabel", "COLOR DEL PERSONAJE", 19, new Vector2(420, -90), new Vector2(600, 40), Orange, FontStyles.Bold);
+        TMP_Dropdown colors = CreateDropdown(
+            panel,
+            "CharacterColorDropdown",
+            new Vector2(420, -150),
+            new Vector2(560, 64),
+            new[] { "Azul", "Rojo", "Verde", "Amarillo" });
+        TMP_Text status = CreateText(panel, "ProfileStatus", "", 18, new Vector2(420, -235), new Vector2(620, 70), Orange, FontStyles.Normal);
+        status.textWrappingMode = TextWrappingModes.Normal;
+        return new MainMenuReferences { profileText = profile, colorDropdown = colors, statusText = status };
     }
 
     private static ServerReferences BuildServerList(Transform panel, MenuUIController controller)
@@ -277,7 +299,16 @@ public static class MenuSceneBuilder
         TMP_InputField input = CreateInput(panel, "ServerNameInput", "Ej. Arena de Ángel", new Vector2(0, 130), new Vector2(600, 68));
 
         CreateText(panel, "PlayersLabel", "NÚMERO DE JUGADORES", 20, new Vector2(0, 50), new Vector2(620, 40), Color.white, FontStyles.Bold);
-        TMP_Dropdown dropdown = CreateDropdown(panel, new Vector2(0, -10), new Vector2(600, 64));
+        TMP_Dropdown dropdown = CreateDropdown(
+            panel,
+            "PlayerCountDropdown",
+            new Vector2(0, -10),
+            new Vector2(600, 64),
+            new[]
+            {
+                "2 JUGADORES", "3 JUGADORES", "4 JUGADORES", "5 JUGADORES", "6 JUGADORES",
+                "7 JUGADORES", "8 JUGADORES", "9 JUGADORES", "10 JUGADORES"
+            });
 
         Toggle toggle = CreateToggle(panel, "PARTIDA PRIVADA", new Vector2(0, -110));
         TMP_Text status = CreateText(panel, "CreateStatusText", "", 20, new Vector2(0, -180), new Vector2(650, 45), Orange, FontStyles.Normal);
@@ -367,14 +398,22 @@ public static class MenuSceneBuilder
         return input;
     }
 
-    private static TMP_Dropdown CreateDropdown(Transform parent, Vector2 position, Vector2 size)
+    private static TMP_Dropdown CreateDropdown(
+        Transform parent,
+        string name,
+        Vector2 position,
+        Vector2 size,
+        IEnumerable<string> optionLabels)
     {
-        GameObject go = UIObject("PlayerCountDropdown", parent);
+        GameObject go = UIObject(name, parent);
         SetRect(go.GetComponent<RectTransform>(), position, size);
         Image image = go.AddComponent<Image>();
         image.sprite = buttonSprite;
         image.type = Image.Type.Sliced;
-        TMP_Text label = CreateText(go.transform, "Label", "2 JUGADORES", 21, new Vector2(-15, 0), size - new Vector2(70, 8), Color.white, FontStyles.Bold);
+        List<TMP_Dropdown.OptionData> options = optionLabels
+            .Select(value => new TMP_Dropdown.OptionData(value))
+            .ToList();
+        TMP_Text label = CreateText(go.transform, "Label", options[0].text, 21, new Vector2(-15, 0), size - new Vector2(70, 8), Color.white, FontStyles.Bold);
         label.alignment = TextAlignmentOptions.MidlineLeft;
         CreateText(go.transform, "Arrow", "▼", 22, new Vector2(size.x / 2 - 35, 0), new Vector2(45, 45), Cyan, FontStyles.Bold);
 
@@ -414,18 +453,7 @@ public static class MenuSceneBuilder
         dropdown.template = templateRect;
         dropdown.captionText = label;
         dropdown.itemText = itemLabel;
-        dropdown.options = new List<TMP_Dropdown.OptionData>
-        {
-            new TMP_Dropdown.OptionData("2 JUGADORES"),
-            new TMP_Dropdown.OptionData("3 JUGADORES"),
-            new TMP_Dropdown.OptionData("4 JUGADORES"),
-            new TMP_Dropdown.OptionData("5 JUGADORES"),
-            new TMP_Dropdown.OptionData("6 JUGADORES"),
-            new TMP_Dropdown.OptionData("7 JUGADORES"),
-            new TMP_Dropdown.OptionData("8 JUGADORES"),
-            new TMP_Dropdown.OptionData("9 JUGADORES"),
-            new TMP_Dropdown.OptionData("10 JUGADORES")
-        };
+        dropdown.options = options;
         template.SetActive(false);
         return dropdown;
     }
@@ -503,6 +531,13 @@ public static class MenuSceneBuilder
         public TMP_Text statusText;
     }
 
+    private sealed class MainMenuReferences
+    {
+        public TMP_Text profileText;
+        public TMP_Dropdown colorDropdown;
+        public TMP_Text statusText;
+    }
+
     private sealed class CreateReferences
     {
         public TMP_InputField nameInput;
@@ -517,12 +552,4 @@ public static class MenuSceneBuilder
         public TMP_Text statusText;
     }
 
-    private static T FirstOrDefault<T>(this IEnumerable<T> source, System.Func<T, bool> predicate)
-    {
-        foreach (T item in source)
-        {
-            if (predicate(item)) return item;
-        }
-        return default;
-    }
 }
