@@ -11,7 +11,7 @@ using UnityEngine.UI;
 
 public static class Tarea04LoginSceneBuilder
 {
-    private const string ScenePath = "Assets/Tareas/LoginCreateAccount/Scenes/Tarea04_LoginCreateAccount.unity";
+    private const string ScenePath = "Assets/Tareas/LoginCreateAccount/Scenes/inicio y creacion de cuenta.unity";
     private const string NextSceneName = "SampleScene";
     private const string FontAssetPath = "Assets/UI/Fonts/Bahnschrift SDF.asset";
 
@@ -29,7 +29,7 @@ public static class Tarea04LoginSceneBuilder
         font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath) ?? TMP_Settings.defaultFontAsset;
 
         Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-        scene.name = "Tarea04_LoginCreateAccount";
+        scene.name = "inicio y creacion de cuenta";
 
         CreateCamera();
         Canvas canvas = CreateCanvas();

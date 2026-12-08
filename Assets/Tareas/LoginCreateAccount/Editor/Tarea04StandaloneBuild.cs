@@ -6,7 +6,7 @@ using UnityEngine;
 
 public static class Tarea04StandaloneBuild
 {
-    private const string LoginScenePath = "Assets/Tareas/LoginCreateAccount/Scenes/Tarea04_LoginCreateAccount.unity";
+    private const string LoginScenePath = "Assets/Tareas/LoginCreateAccount/Scenes/inicio y creacion de cuenta.unity";
     private const string GameScenePath = "Assets/Scenes/SampleScene.unity";
 
     public static void BuildWindows()

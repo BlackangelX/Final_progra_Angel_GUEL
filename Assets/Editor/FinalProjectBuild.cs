@@ -18,7 +18,7 @@ public static class FinalProjectBuild
         string[] scenes =
         {
             "Assets/Scenes/SampleScene.unity",
-            "Assets/Tareas/LoginCreateAccount/Scenes/Tarea04_LoginCreateAccount.unity"
+            "Assets/Tareas/LoginCreateAccount/Scenes/inicio y creacion de cuenta.unity"
         };
 
         EditorBuildSettings.scenes = scenes

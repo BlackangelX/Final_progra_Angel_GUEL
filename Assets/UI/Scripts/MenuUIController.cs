@@ -5,13 +5,14 @@ using Fusion;
 using PlayFab;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 public class MenuUIController : MonoBehaviour
 {
-    private const string LoginSceneName = "Tarea04_LoginCreateAccount";
+    private const string LoginSceneName = "inicio y creacion de cuenta";
     private const string StartPrompt = "PRESIONA CUALQUIER TECLA PARA INICIAR";
 
     public static bool ResumeAuthenticatedSession { get; set; }
@@ -73,6 +74,7 @@ public class MenuUIController : MonoBehaviour
 
     private void Start()
     {
+        Debug.Log("[MenuUI] Mostrando pantalla inicial.");
         if (startPromptText == null && startPanel != null)
         {
             Transform promptTransform = startPanel.transform.Find("PressKeyText");
@@ -145,6 +147,7 @@ public class MenuUIController : MonoBehaviour
             SetMessage(startPromptText, "CARGANDO...\nCONECTANDO AL LOBBY DE PHOTON");
             if (photonManager != null && await photonManager.ConnectToServerLobby())
             {
+                Debug.Log("[MenuUI] Photon conectado. Abriendo inicio de sesión.");
                 connectionLoopRunning = false;
                 if (skipLogin && PlayFabClientAPI.IsClientLoggedIn())
                 {
@@ -169,6 +172,7 @@ public class MenuUIController : MonoBehaviour
         Scene loginScene = SceneManager.GetSceneByName(LoginSceneName);
         if (loginScene.isLoaded)
         {
+            PrepareLoginScene(loginScene);
             PlayFabLoginController existing = FindFirstObjectByType<PlayFabLoginController>();
             existing?.ShowLoginPanel();
             return;
@@ -183,6 +187,41 @@ public class MenuUIController : MonoBehaviour
         while (!operation.isDone)
         {
             await Task.Yield();
+        }
+
+        loginScene = SceneManager.GetSceneByName(LoginSceneName);
+        PrepareLoginScene(loginScene);
+        Debug.Log($"[MenuUI] Escena de login cargada: {loginScene.path}");
+    }
+
+    private static void PrepareLoginScene(Scene loginScene)
+    {
+        if (!loginScene.IsValid() || !loginScene.isLoaded)
+        {
+            return;
+        }
+
+        EventSystem primaryEventSystem = EventSystem.current;
+        foreach (GameObject root in loginScene.GetRootGameObjects())
+        {
+            foreach (Canvas canvas in root.GetComponentsInChildren<Canvas>(true))
+            {
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = 100;
+            }
+
+            foreach (Camera sceneCamera in root.GetComponentsInChildren<Camera>(true))
+            {
+                sceneCamera.enabled = false;
+            }
+
+            foreach (EventSystem eventSystem in root.GetComponentsInChildren<EventSystem>(true))
+            {
+                if (primaryEventSystem != null && eventSystem != primaryEventSystem)
+                {
+                    eventSystem.gameObject.SetActive(false);
+                }
+            }
         }
     }
 

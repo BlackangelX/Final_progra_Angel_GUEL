@@ -3382,7 +3382,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &618816257
 RectTransform:
   m_ObjectHideFlags: 0
@@ -4670,7 +4670,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &860469516
 RectTransform:
   m_ObjectHideFlags: 0
@@ -11979,7 +11979,7 @@ MonoBehaviour:
   createMatchPanel: {fileID: 1475449543}
   joinMatchPanel: {fileID: 860469515}
   photonManager: {fileID: 1476618243}
-  startPromptText: {fileID: 0}
+  startPromptText: {fileID: 1096587755}
   profileText: {fileID: 391959135}
   colorDropdown: {fileID: 1963413001}
   profileStatusText: {fileID: 852781642}
